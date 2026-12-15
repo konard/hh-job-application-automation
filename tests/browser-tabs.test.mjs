@@ -93,7 +93,7 @@ describe('The automation\'s own browser', () => {
     const { automationExecutable, cookieParam, isGoogleChromeProfile } = await import('../src/browser-session.mjs');
     const executable = automationExecutable(() => true);
     assert.equal(/Chrome for Testing|chromium/i.test(executable), true);
-    assert.equal(executable.startsWith("/Applications/Google Chrome.app/"), false);
+    assert.equal(executable.startsWith('/Applications/Google Chrome.app/'), false);
     assert.throws(() => automationExecutable(() => false), /Chrome for Testing is not installed/);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'profile-'));
     assert.equal(isGoogleChromeProfile(dir), false);
