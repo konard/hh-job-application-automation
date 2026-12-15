@@ -1,0 +1,10 @@
+position 'DevOps-инженер'
+  language ru
+  include_in_about false
+  synonyms
+    'DevOps Engineer'
+    'Инженер инфраструктуры'
+    'Infrastructure Engineer'
+    SRE
+    'Инженер по автоматизации CI/CD'
+    'Delivery Engineer'

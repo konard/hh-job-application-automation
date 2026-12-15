@@ -929,6 +929,49 @@ because it holds personal data:
 
 `bun run resume -- --all` exports every resume of the account, each to `<out>/YOUR_RESUME_HASH/`.
 
+### Position synonyms and new vacancy titles
+
+Edit [data/position-synonyms.lino](data/position-synonyms.lino). The example is disabled.
+Add one rule per CV variant. Use only names that describe the same work.
+
+```text
+position 'Software Engineer'
+  language en
+  title 'Senior Developer'
+  include_in_about true
+  synonyms
+    'Software Developer'
+    'Инженер-программист'
+```
+
+The language must match (`ru` or `en`). The desired title defaults to the canonical
+position. Use `title` to match a different heading and add `resume YOUR_RESUME_HASH`
+to distinguish otherwise identical CVs. Overlapping matches stop the plan.
+
+```bash
+bun run cv -- positions                  # preview data/resume/position-plan/changes.json
+bun run cv -- positions --review         # review each About draft in the existing editor
+bun run cv -- titles                     # include previously cached vacancies
+bun run cv -- titles ~/feed.lino         # also ingest a feed from another market
+```
+
+The positions command uses the browser ports described below. Save each draft
+yourself on hh.ru. CV import applies the same rules. The first About paragraph
+explicitly says the names are listed deliberately for search and describe one
+position, without claiming additional roles. Repeat runs replace that paragraph.
+Set `include_in_about false` and review again to remove it before deleting a rule.
+The positions command leaves job history and the desired title alone.
+
+With vacancy collection enabled, application runs remember search card and
+vacancy page titles in `position-titles.lino` in the private vacancy cache.
+Either `--no-collect-vacancies` or `--no-vacancy-insights` disables automatic collection.
+For other markets, supply one Links Notation entry per line, for example
+`title 'Platform Engineer'`. Run the titles command with each new feed.
+It retains the first spelling across runs, ignoring case and whitespace differences,
+and writes titles outside the dictionary to
+`data/resume/position-plan/unknown-titles.lino`. Review these manually and copy
+only genuine alternatives into the relevant rule. Discovery never changes a CV.
+
 ### The Resume as .lino Files (Export and Import)
 
 ```bash

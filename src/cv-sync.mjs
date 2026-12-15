@@ -22,12 +22,13 @@ import { reviewHhCvChange, reviewCvSequence, waitForSavedCvCheckpoint } from './
 import { runCvWatch } from './cv-watch.mjs';
 import { planCvTechnologySync, verifyCvTechnologyCoverage } from './cv-technologies.mjs';
 import { loadTechnologyAliases, observedTechnologyNames } from './vacancy-analysis.mjs';
+import { collectTitles, formatTitles, loadPositions, parseTitles, positionAbout, positionChanges, unseenTitles } from './position-synonyms.mjs';
 import { createVacancyCache, VACANCY_CACHE_DIR } from './vacancy-cache.mjs';
 import {
   discardHhExperience, hhExperienceFormOpen, saveHhExperience,
 } from './experience-sites.mjs';
 
-const USAGE = `Usage: bun run cv -- <export|import|edit|batch|watch|technologies> [file] [options]
+const USAGE = `Usage: bun run cv -- <export|import|edit|batch|watch|positions|titles|technologies> [file] [options]
 
   export                   Read every hh.ru resume into <out>/cv.<language>.lino
   import [file]            Prefill jobs and About from a CV file (default <out>/cv.<lang>.lino), one by one
@@ -35,6 +36,8 @@ const USAGE = `Usage: bun run cv -- <export|import|edit|batch|watch|technologies
   edit <change.json>       Prepare one add/update/copy/detach/about change (fields + target + resume hash)
   batch <changes.json>     Review a JSON array of changes, including each copy's deselection, one Save at a time
   watch                   Passively monitor the existing editor and export every confirmed Save
+  positions               Draft About changes from data/position-synonyms.lino
+  titles [feed.lino]       Collect cached and imported titles and write unknown titles for review
   technologies            Audit all position lists and both About inventories; write private drafts and changes.json
 
   --lang <ru|en>           The file to import when none is given (default ru)
@@ -53,7 +56,7 @@ const WORKFLOW_USAGE = `
   --once                   Stop watch after one verified save
   --state-file <file>      Watch status (default logs/experience/cv-watch.json)
   --after-checkpoint <f>   Start edit/batch only when the preceding checkpoint is saved_by_user
-  --review                Review the technology plan in the browser, one user Save at a time`;
+  --review                Review the technology or position plan in the browser, one user Save at a time`;
 
 function parseArgs(args) {
   const parsed = {
@@ -90,17 +93,20 @@ function parseArgs(args) {
       options[flag]();
     } else if (!parsed.command && !flag.startsWith('-')) {
       parsed.command = flag;
-    } else if (['import', 'edit', 'batch'].includes(parsed.command) && !parsed.file && !flag.startsWith('-')) {
+    } else if (['import', 'edit', 'batch', 'titles'].includes(parsed.command) && !parsed.file && !flag.startsWith('-')) {
       parsed.file = path.resolve(flag);
     } else {
       throw new Error(`Unknown option ${args[i]}\n\n${USAGE}`);
     }
   }
-  if (!['export', 'import', 'edit', 'batch', 'watch', 'technologies'].includes(parsed.command)) {
+  if (!['export', 'import', 'edit', 'batch', 'watch', 'technologies', 'titles', 'positions'].includes(parsed.command)) {
     console.log(USAGE + WORKFLOW_USAGE);
     process.exit(1);
   }
   if (parsed.command === 'technologies' && !parsed.outExplicit) parsed.out = path.join(process.cwd(), 'data', 'resume', 'technology-plan');
+  if (['titles', 'positions'].includes(parsed.command) && !parsed.outExplicit) {
+    parsed.out = path.join(process.cwd(), 'data', 'resume', 'position-plan');
+  }
   return parsed;
 }
 
@@ -133,6 +139,7 @@ async function runImport(argv) {
   if (!target) {
     throw new Error(`No hh.ru resume for «${wanted.title}» (${wanted.language}); pass --resume with one of: ${resumes.map((resume) => `${resume.hash} «${resume.cv.title}»`).join(', ')}`);
   }
+  wanted.about = positionAbout(target, await loadPositions(), wanted.about || target.cv.about);
   const plan = planCvImport(target.cv, wanted, { detachExtra: argv.detachExtra });
   console.log(`\n🔁 ${path.relative(process.cwd(), file)} → hh.ru «${target.cv.title}»: ${plan.changes.length} job change(s)\n`);
   printPlan(plan);
@@ -236,6 +243,28 @@ async function runEdit(argv) {
   }
 }
 
+async function runPositions(argv) {
+  const rules = await loadPositions();
+  await fs.mkdir(argv.out, { recursive: true, mode: 0o700 });
+  if (argv.command === 'titles') {
+    const feed = argv.file ? parseTitles(await fs.readFile(argv.file, 'utf8')) : [];
+    const cached = await createVacancyCache().all();
+    const { added, titles } = await collectTitles(VACANCY_CACHE_DIR, [...feed, ...cached.map(({ title }) => title)]);
+    const unknown = unseenTitles(titles, rules);
+    const file = path.join(argv.out, 'unknown-titles.lino');
+    await fs.writeFile(file, formatTitles(unknown), { mode: 0o600 });
+    console.log(`${added.length} newly collected, ${unknown.length} outside the dictionary. Review ${file}`);
+    return;
+  }
+  const resumes = (await exportResumes(argv)).filter(({ hash }) => !argv.resume || argv.resume === hash);
+  if (!resumes.length) throw new Error('No matching hh.ru resume');
+  const changes = positionChanges(resumes, rules);
+  const file = path.join(argv.out, 'changes.json');
+  await fs.writeFile(file, JSON.stringify(changes, null, 2) + '\n', { mode: 0o600 });
+  console.log(`${changes.length} About changes. Review ${file}`);
+  if (argv.review && changes.length) await runEdit({ ...argv, command: 'batch', file, manualSave: true });
+}
+
 async function runTechnologies(argv) {
   const resumes = await exportResumes(argv);
   const catalog = await loadTechnologyAliases();
@@ -266,6 +295,7 @@ async function main() {
   if (argv.command === 'watch') {
     return runCvWatch(argv);
   }
+  if (['positions', 'titles'].includes(argv.command)) return runPositions(argv);
   if (argv.command === 'technologies') return runTechnologies(argv);
   if (argv.command === 'edit' || argv.command === 'batch') {
     return runEdit(argv);
