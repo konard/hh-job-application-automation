@@ -594,6 +594,7 @@ async function readVacancyCard({ commander, selector, buttonIndex }) {
       const title = text(card?.querySelector(titleSelector) ?? card?.querySelector('a[href*="/vacancy/"]'));
       const employer = text(card?.querySelector(employerSelector));
       return {
+        positions: [...document.querySelectorAll(titleSelector)].map(text).filter(Boolean),
         lines: card?.innerText.split('\n').map((line) => line.trim()).filter(Boolean) ?? [],
         title: [title, employer].filter(Boolean).join(' | '),
         salary: text(card?.querySelector('[data-qa="vacancy-salary"], [data-qa="vacancy-serp__vacancy-compensation"]')),
@@ -867,7 +868,8 @@ export async function findAndProcessVacancyButton({
     log.debug(() => `🔍 Marked vacancy ID ${vacancyId} as processed (total: ${processedVacancyIds.size})`);
   }
 
-  const { lines: cardLines, title, salary: cardSalary } = await readVacancyCard({ commander, selector, buttonIndex });
+  const { lines: cardLines, positions = [], title, salary: cardSalary } = await readVacancyCard({ commander, selector, buttonIndex });
+  await vacancyInsights?.observeTitles?.(positions);
   await showPlannedVacancy({ commander, selector, buttonIndex, vacancyId, title });
   const card = cardLines.join('\n');
   let details = null;

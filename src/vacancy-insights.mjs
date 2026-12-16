@@ -1,6 +1,7 @@
 /** Visit and privately archive the full vacancy before applying, then report résumé coverage. */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { collectTitles } from './position-synonyms.mjs';
 import { createVacancyCache } from './vacancy-cache.mjs';
 import { compareVacancyToResume, formatVacancyMatch, loadTechnologyAliases, withResumeVocabulary, vacancyRequirements } from './vacancy-analysis.mjs';
 
@@ -27,8 +28,20 @@ export function createVacancyInsights({ enabled = true, collect = true, compare 
   directory, resumeFile = path.join(process.cwd(), 'data/resume/resume.json'), updateAliases, log = console.log } = {}) {
   const cache = createVacancyCache(directory);
   const collected = new Map();
+  const observed = new Set();
+  async function observeTitles(titles) {
+    if (!enabled || !collect) return;
+    const fresh = titles.filter((title) => title && !observed.has(title));
+    if (!fresh.length) return;
+    try {
+      await collectTitles(cache.directory, fresh);
+      fresh.forEach((title) => observed.add(title));
+    } catch (error) {
+      log(`Could not collect position titles: ${error.message.split('\n')[0]}`);
+    }
+  }
   return {
-    enabled: enabled && (collect || compare || update), cache,
+    enabled: enabled && (collect || compare || update), cache, observeTitles,
     // Independent of the filters' RAM maps, so an open form can recover its context on restart.
     read: async (id) => /^\d+$/.test(String(id)) ? collected.get(String(id)) ?? await cache.read(id) : null,
     async visit({ commander, vacancyId, returnUrl, stayOnVacancy = false, previewMs = 0 }) {
@@ -41,6 +54,7 @@ export function createVacancyInsights({ enabled = true, collect = true, compare 
         const vacancy = await commander.evaluate({ fn: readVacancyDetails });
         if (vacancy.id !== String(vacancyId) || !vacancy.description) throw new Error('The full vacancy description was not loaded');
         collected.set(String(vacancyId), vacancy);
+        await observeTitles([vacancy.title]);
         const sections = vacancyRequirements(vacancy.description);
         if (enabled && collect) await cache.record({ ...vacancy, ...sections, status: 'encountered' });
         if (enabled && (compare || update)) {

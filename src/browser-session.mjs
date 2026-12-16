@@ -114,9 +114,9 @@ export async function closeBrowser(port, { reason = 'unspecified' } = {}) {
  * The automation's own browser: Chrome for Testing, never the user's Google Chrome
  * @returns {string}
  */
-export function automationExecutable() {
+export function automationExecutable(exists = fs.existsSync) {
   const executable = chromium.executablePath();
-  if (!executable || !fs.existsSync(executable)) {
+  if (!executable || !exists(executable)) {
     throw new Error('Chrome for Testing is not installed (the automation does not use your Google Chrome): run `npx playwright install chromium`');
   }
   return executable;
